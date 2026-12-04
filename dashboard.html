@@ -1,0 +1,49 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>لوحة البلاغات</title><link rel="stylesheet" href="/common.css">
+<style>.wrap{max-width:1200px;margin:auto;padding:0 8px}.grid{display:grid;grid-template-columns:1fr;gap:12px}@media(min-width:900px){.grid{grid-template-columns:1.1fr 1fr}}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:8px;border-bottom:1px solid var(--line);text-align:right}tr.sel{background:var(--g2)}tbody tr{cursor:pointer}
+#map{position:relative;height:300px;background:#eef3ef;border-radius:10px;overflow:hidden}.dot{position:absolute;width:16px;height:16px;border-radius:50%;border:2px solid #fff;transform:translate(-50%,-50%);cursor:pointer;box-shadow:0 0 3px #0006}
+.kpi{display:flex;gap:8px;flex-wrap:wrap}.kpi div{flex:1;min-width:90px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center}.kpi b{font-size:22px;display:block}
+.tabs button{margin-left:6px}.late{color:var(--r);font-weight:700}</style></head><body>
+<header class="top"><span id="ttl">لوحة البلاغات</span><span><span id="who"></span> <button class="btn sec" id="out" hidden style="min-height:32px;padding:4px 10px">خروج</button></span></header>
+<div id="login" class="card" style="max-width:380px;margin:30px auto"><b>دخول الجهة</b>
+<label>الجهة</label><select id="role"><option value="council">الحي / المحلية</option><option value="governorate">المحافظة</option></select>
+<label>كود الدخول</label><input id="pin" type="password" inputmode="numeric"><p id="lerr" class="err"></p><button class="btn full" id="lg">دخول</button><p class="muted">نسخة تجريبية: كود الحي 1111، كود المحافظة 2222.</p></div>
+<div id="app" class="wrap" hidden>
+<div class="kpi card" id="kpi"></div>
+<div class="tabs card" style="margin-top:0"><button class="btn sec" data-f="active">المفتوحة</button><button class="btn sec" data-f="esc">المصعّدة</button><button class="btn sec" data-f="resolved">المحلولة</button><button class="btn sec" data-f="all">الكل</button></div>
+<div class="grid"><div><div class="card"><div id="map"></div><div class="muted">الخريطة تقريبية (نقاط على إحداثيات البلاغات). اللون = الحالة.</div></div>
+<div class="card" style="overflow:auto"><table><thead><tr><th>رقم</th><th>النوع</th><th>الحالة</th><th>الوقت المتبقي</th></tr></thead><tbody id="rows"></tbody></table><p id="empty" class="muted" hidden>مفيش بلاغات.</p></div></div>
+<div class="card" id="det"><span class="muted">اختر بلاغ من القائمة أو الخريطة.</span></div></div></div>
+<script>
+const $=id=>document.getElementById(id);let tok=sessionStorage.tok,role=sessionStorage.role,L=[],sel=null,flt='active',SLA=0;
+const ST={new:'جديد',in_progress:'جاري الحل',resolved:'تم الحل'},CT={garbage:'زبالة',road:'طريق',lighting:'إنارة',sewage:'صرف',other:'أخرى'},COL={new:'#c0392b',in_progress:'#d98a00',resolved:'#0f7a4d'};
+const e=s=>String(s).replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
+const H=()=>({'Content-Type':'application/json',Authorization:'Bearer '+tok});
+function fmt(ms){const a=Math.abs(ms)/6e4,d=Math.floor(a/1440),h=Math.floor(a%1440/60),m=Math.floor(a%60);return(d?d+'ي ':'')+(h?h+'س ':'')+m+'د'}
+function sla(r){if(r.status==='resolved')return'-';if(r.escalatedAt)return'<span class=late>متأخر '+fmt(Date.now()-r.dueAt)+'</span>';return fmt(r.dueAt-Date.now())}
+async function login(){const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:$('role').value,pin:$('pin').value})});const j=await r.json();
+ if(!r.ok){$('lerr').textContent=j.error;return}tok=j.token;role=j.role;sessionStorage.tok=tok;sessionStorage.role=role;start()}
+$('lg').onclick=login;$('out').onclick=()=>{sessionStorage.clear();location.reload()};
+async function start(){$('login').hidden=true;$('app').hidden=false;$('out').hidden=false;$('who').textContent=role==='governorate'?'المحافظة':'الحي';
+ $('ttl').textContent=role==='governorate'?'لوحة المحافظة (البلاغات المصعّدة)':'لوحة الحي / المحلية';if(role==='governorate')flt='esc';
+ SLA=(await (await fetch('/api/config')).json()).slaMinutes;await load();setInterval(load,10000);setInterval(draw,1000)}
+async function load(){const r=await fetch('/api/reports',{headers:H()});if(r.status===401){sessionStorage.clear();location.reload();return}L=await r.json();draw();if(sel)detail(sel,true)}
+function vis(){return L.filter(r=>flt==='all'||(flt==='active'&&r.status!=='resolved')||(flt==='esc'&&r.escalatedAt&&r.status!=='resolved')||(flt==='resolved'&&r.status==='resolved'))}
+function draw(){const v=vis(),o=L.filter(r=>r.status!=='resolved');
+ $('kpi').innerHTML=`<div><b>${o.length}</b>مفتوحة</div><div><b>${L.filter(r=>r.status==='new').length}</b>جديدة</div><div><b>${o.filter(r=>r.escalatedAt).length}</b>مصعّدة</div><div><b>${L.filter(r=>r.status==='resolved').length}</b>محلولة</div>`;
+ $('rows').innerHTML=v.map(r=>`<tr data-id="${r.id}" class="${sel===r.id?'sel':''}"><td>${r.id}</td><td>${CT[r.category]}</td><td><span class="badge s-${r.status}">${ST[r.status]}</span>${r.escalatedAt&&r.status!=='resolved'?' <span class="badge s-esc">مصعّد</span>':''}</td><td>${sla(r)}</td></tr>`).join('');
+ $('empty').hidden=v.length>0;document.querySelectorAll('#rows tr').forEach(t=>t.onclick=()=>detail(t.dataset.id));
+ const m=$('map');m.innerHTML='';if(!v.length)return;const la=v.map(r=>r.lat),ln=v.map(r=>r.lng),a=Math.min(...la),b=Math.max(...la),c=Math.min(...ln),d=Math.max(...ln),pa=(b-a)||.01,pc=(d-c)||.01;
+ v.forEach(r=>{const x=document.createElement('div');x.className='dot';x.style.background=r.escalatedAt&&r.status!=='resolved'?'#6c2bd9':COL[r.status];x.style.left=(8+84*(r.lng-c)/pc)+'%';x.style.top=(8+84*(b-r.lat)/pa)+'%';x.title=r.id;x.onclick=()=>detail(r.id);m.appendChild(x)})}
+function detail(id,keep){sel=id;const r=L.find(x=>x.id===id);if(!r){$('det').textContent='';return}
+ const can=!(role==='governorate'&&!r.escalatedAt);const note=keep&&$('note')?$('note').value:'';
+ $('det').innerHTML=`<b>${r.id}</b> · ${CT[r.category]} <span class="badge s-${r.status}">${ST[r.status]}</span>${r.escalatedAt&&r.status!=='resolved'?' <span class="badge s-esc">مصعّد للمحافظة</span>':''}
+ <p>${e(r.description)}</p>${r.address?'<p class=muted>'+e(r.address)+'</p>':''}${r.hasPhoto?`<img class=ph src="/api/reports/${r.id}/photo" alt="">`:''}
+ <p><a href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank" rel="noopener">فتح الموقع في الخريطة</a> <span class=muted>(${r.lat.toFixed(5)}, ${r.lng.toFixed(5)})</span></p>
+ <p>مهلة الحل: ${sla(r)}</p><div class="tl">${r.history.map(h=>`<div>${new Date(h.at).toLocaleString('ar-EG')} - ${e(h.note||ST[h.status]||'')}${h.by?' ('+(h.by==='governorate'?'المحافظة':'الحي')+')':''}</div>`).join('')}</div>
+ ${can?`<label>تحديث الحالة</label><select id="st">${Object.entries(ST).map(([k,v])=>`<option value="${k}" ${k===r.status?'selected':''}>${v}</option>`).join('')}</select><label>ملاحظة (مطلوبة عند الحل)</label><textarea id="note" rows="2">${e(note)}</textarea><p id="derr" class="err"></p><button class="btn full" id="sv">حفظ</button>`:''}`;
+ if(can)$('sv').onclick=async()=>{const x=await fetch('/api/reports/'+id,{method:'PATCH',headers:H(),body:JSON.stringify({status:$('st').value,note:$('note').value})});const j=await x.json();if(!x.ok){$('derr').textContent=j.error;return}$('note').value='';await load()}}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{flt=b.dataset.f;draw()});
+if(tok)start();
+</script></body></html>
