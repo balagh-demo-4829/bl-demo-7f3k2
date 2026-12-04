@@ -1,0 +1,38 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f7a4d"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg"><link rel="apple-touch-icon" href="/icon.svg">
+<title>بلّغ</title><link rel="stylesheet" href="/common.css"></head><body>
+<header class="top"><span>بلّغ</span><span class="muted" style="color:#d6efe2">بلاغات الشارع والزبالة</span></header>
+<main style="max-width:560px;margin:auto">
+<div class="card"><b style="font-size:17px">شفت مشكلة في الشارع؟ بلّغ في دقيقة</b>
+<form id="f">
+<label>صورة المشكلة</label><input type="file" id="photo" accept="image/*" capture="environment"><img id="prev" class="ph" hidden alt="">
+<label>نوع المشكلة</label><select id="cat"><option value="garbage">زبالة متراكمة</option><option value="road">حفرة / كسر في الطريق</option><option value="lighting">إنارة عمومية</option><option value="sewage">صرف / مياه</option><option value="other">أخرى</option></select>
+<label>الوصف</label><textarea id="desc" rows="3" placeholder="مثال: صندوق الزبالة ممتلئ من 3 أيام قدام المدرسة"></textarea>
+<label>الموقع</label><div id="loc" class="muted">جاري تحديد موقعك...</div>
+<input id="addr" placeholder="علامة مميزة / اسم الشارع (اختياري)"><button type="button" class="btn sec" id="relo" style="margin-top:8px">إعادة تحديد الموقع</button>
+<p id="msg"></p><button class="btn full" id="go">إرسال البلاغ</button></form></div>
+<div class="card"><b>بلاغاتي</b><div id="mine" class="muted">لسه ماعملتش بلاغات.</div></div></main>
+<script>
+const $=id=>document.getElementById(id);let pos=null,photo=null;
+const ST={new:'جديد',in_progress:'جاري الحل',resolved:'تم الحل'},CT={garbage:'زبالة',road:'طريق',lighting:'إنارة',sewage:'صرف',other:'أخرى'};
+const mineIds=()=>JSON.parse(localStorage.getItem('mine')||'[]');
+function locate(){$('loc').textContent='جاري تحديد موقعك...';pos=null;
+ if(!navigator.geolocation){$('loc').innerHTML='<span class=err>المتصفح لا يدعم تحديد الموقع</span>';return}
+ navigator.geolocation.getCurrentPosition(p=>{pos={lat:p.coords.latitude,lng:p.coords.longitude};$('loc').innerHTML='<span class=ok>تم تحديد الموقع</span> ('+pos.lat.toFixed(5)+', '+pos.lng.toFixed(5)+') دقة '+Math.round(p.coords.accuracy)+' م'},
+ ()=>{$('loc').innerHTML='<span class=err>مقدرناش نحدد موقعك. فعّل الموقع واضغط إعادة التحديد.</span>'},{enableHighAccuracy:true,timeout:15000})}
+$('relo').onclick=locate;locate();
+$('photo').onchange=e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=()=>{const s=Math.min(1,1100/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);photo=c.toDataURL('image/jpeg',.75);$('prev').src=photo;$('prev').hidden=false};im.src=URL.createObjectURL(f)};
+$('f').onsubmit=async e=>{e.preventDefault();const m=$('msg');m.className='';
+ if(!pos){m.className='err';m.textContent='الموقع مطلوب قبل الإرسال';return}
+ $('go').disabled=true;m.textContent='جاري الإرسال...';
+ try{const r=await fetch('/api/reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({category:$('cat').value,description:$('desc').value,lat:pos.lat,lng:pos.lng,address:$('addr').value,photo})});
+ const j=await r.json();if(!r.ok)throw new Error(j.error);localStorage.setItem('mine',JSON.stringify([...mineIds(),j.id]));
+ m.className='ok';m.textContent='تم استلام بلاغك. رقمه '+j.id;$('f').reset();$('prev').hidden=true;photo=null;load()}catch(x){m.className='err';m.textContent=x.message||'حصل خطأ، جرّب تاني'}
+ $('go').disabled=false};
+async function load(){const ids=mineIds();if(!ids.length)return;
+ try{const r=await fetch('/api/reports?ids='+ids.join(','));const L=await r.json();
+ $('mine').innerHTML=L.map(x=>{const esc=x.escalatedAt&&x.status!=='resolved';return `<div style="border-top:1px solid #dfe5e1;padding:10px 0"><b>${x.id}</b> · ${CT[x.category]} <span class="badge s-${x.status}">${ST[x.status]}</span>${esc?' <span class="badge s-esc">تم التصعيد للمحافظة</span>':''}
+ <div>${x.description.replace(/[<>&]/g,'')}</div>${x.hasPhoto?`<img class=ph src="/api/reports/${x.id}/photo" alt="">`:''}
+ <div class="tl">${x.history.map(h=>`<div>${new Date(h.at).toLocaleString('ar-EG')} - ${h.note||ST[h.status]||''}</div>`).join('')}</div></div>`}).join('')}catch{}}
+load();setInterval(load,20000);if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js');
+</script></body></html>
